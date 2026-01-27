@@ -16,11 +16,12 @@ class GameServicesHelper {
     }
   }
 
-  static Future<void> saveToCloud(int lives, int selectedArena, Map<int, int> arenaProgress, Map<String, int> stats) async {
+  static Future<void> saveToCloud(int lives, int selectedArena, int coins, Map<int, int> arenaProgress, Map<String, int> stats) async {
     debugPrint('Game Services: Attempting Cloud Save...');
     try {
       final data = json.encode({
         'lives': lives,
+        'coins': coins,
         'selectedArena': selectedArena,
         'arenaProgress': arenaProgress.map((k, v) => MapEntry(k.toString(), v)),
         'stats': stats,

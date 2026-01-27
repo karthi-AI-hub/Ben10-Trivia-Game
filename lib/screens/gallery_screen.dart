@@ -1,5 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:open_file/open_file.dart';
+import 'dart:io';
+import 'dart:typed_data';
 import '../providers/game_provider.dart';
 import '../models/alien.dart';
 import '../theme/app_colors.dart';
@@ -50,11 +56,42 @@ class GalleryScreen extends StatelessWidget {
   }
 }
 
-class _ArenaGallery extends StatelessWidget {
+class _ArenaGallery extends StatefulWidget {
   final List<Alien> aliens;
   final int arenaIndex;
 
   const _ArenaGallery({required this.aliens, required this.arenaIndex});
+
+  @override
+  State<_ArenaGallery> createState() => _ArenaGalleryState();
+}
+
+class _ArenaGalleryState extends State<_ArenaGallery> {
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _precacheAlienImages();
+  }
+
+  void _precacheAlienImages() {
+    final game = context.read<GameProvider>();
+    
+    // Precache discovered aliens only
+    for (int index = 0; index < widget.aliens.length; index++) {
+      final alien = widget.aliens[index];
+      bool isDiscovered = false;
+      
+      if (game.selectedArenaIndex > widget.arenaIndex) {
+        isDiscovered = true;
+      } else if (game.selectedArenaIndex == widget.arenaIndex) {
+        isDiscovered = index < game.currentLevel - 1;
+      }
+      
+      if (isDiscovered) {
+        precacheImage(AssetImage(alien.imagePath), context);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -71,17 +108,17 @@ class _ArenaGallery extends StatelessWidget {
               mainAxisSpacing: 12,
               childAspectRatio: 0.8,
             ),
-            itemCount: aliens.length,
+            itemCount: widget.aliens.length,
             itemBuilder: (context, index) {
-              final alien = aliens[index];
+              final alien = widget.aliens[index];
               // An alien is discovered if the player has reached that level in THIS arena
               // Or if the arena is already completed (unlocked next)
               bool isDiscovered = false;
               
               // This is a bit simplified, but let's say if we are in arena 2, all arena 1 are discovered
-              if (game.selectedArenaIndex > arenaIndex) {
+              if (game.selectedArenaIndex > widget.arenaIndex) {
                  isDiscovered = true;
-              } else if (game.selectedArenaIndex == arenaIndex) {
+              } else if (game.selectedArenaIndex == widget.arenaIndex) {
                  isDiscovered = index < game.currentLevel - 1;
               }
 
@@ -215,11 +252,79 @@ class _AlienTile extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 30),
+            Row(
+              children: [
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: () => _downloadAlienImage(context),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary.withOpacity(0.2),
+                      foregroundColor: AppColors.primary,
+                      minimumSize: const Size(0, 50),
+                      side: const BorderSide(color: AppColors.primary),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    icon: const Icon(Icons.download, size: 20),
+                    label: const Text(
+                      'SAVE',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: () => _shareAlienInfo(context),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: AppColors.background,
+                      minimumSize: const Size(0, 50),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    icon: const Icon(Icons.share, size: 20),
+                    label: const Text(
+                      'SHARE',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Consumer<GameProvider>(
+              builder: (ctx, game, _) {
+                final isFavorite = game.isFavoriteAlien(alien.answer);
+                return ElevatedButton.icon(
+                  onPressed: () {
+                    game.toggleFavoriteAlien(alien.answer);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          isFavorite
+                              ? '${alien.answer} removed from favorites'
+                              : '${alien.answer} added to favorites',
+                        ),
+                        duration: const Duration(seconds: 2),
+                      ),
+                    );
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: isFavorite ? Colors.amber.withOpacity(0.2) : Colors.white10,
+                    foregroundColor: isFavorite ? Colors.amber : Colors.white70,
+                    minimumSize: const Size(double.infinity, 50),
+                    side: isFavorite ? const BorderSide(color: Colors.amber) : null,
+                  ),
+                  icon: Icon(isFavorite ? Icons.star : Icons.star_border),
+                  label: Text(isFavorite ? 'REMOVE FROM FAVORITES' : 'ADD TO FAVORITES'),
+                );
+              },
+            ),
+            const SizedBox(height: 12),
             ElevatedButton(
               onPressed: () => Navigator.pop(context),
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: AppColors.background,
+                backgroundColor: Colors.white10,
+                foregroundColor: Colors.white70,
                 minimumSize: const Size(double.infinity, 50),
               ),
               child: const Text('DISMISS'),
@@ -229,5 +334,112 @@ class _AlienTile extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _downloadAlienImage(BuildContext context) async {
+    try {
+      // Load image from assets
+      final ByteData data = await rootBundle.load(alien.imagePath);
+      final Uint8List bytes = data.buffer.asUint8List();
+
+      // Get downloads directory
+      Directory? directory;
+      if (Platform.isAndroid) {
+        directory = Directory('/storage/emulated/0/Download/NexEra/Ben10Trivia');
+      } else if (Platform.isIOS) {
+        directory = await getApplicationDocumentsDirectory();
+      } else {
+        directory = await getDownloadsDirectory();
+      }
+
+      if (directory == null) {
+        throw Exception('Could not access download directory');
+      }
+
+      // Create directory if it doesn't exist
+      if (!await directory.exists()) {
+        await directory.create(recursive: true);
+      }
+
+      // Save file
+      final String fileName = '${alien.answer.replaceAll(' ', '_')}_${DateTime.now().millisecondsSinceEpoch}.png';
+      final File file = File('${directory.path}/$fileName');
+      await file.writeAsBytes(bytes);
+
+      // Close the dialog first
+      if (context.mounted) {
+        Navigator.pop(context);
+      }
+
+      // Show success message with option to open file
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${alien.answer} saved to Downloads'),
+            action: SnackBarAction(
+              label: 'OPEN',
+              onPressed: () async {
+                final result = await OpenFile.open(file.path);
+                if (result.type != ResultType.done) {
+                  debugPrint('Error opening file: ${result.message}');
+                }
+              },
+            ),
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    } catch (e) {
+      // Close dialog on error too
+      if (context.mounted) {
+        Navigator.pop(context);
+      }
+      
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to download image: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _shareAlienInfo(BuildContext context) async {
+    try {
+      // Load image from assets
+      final ByteData data = await rootBundle.load(alien.imagePath);
+      final Uint8List bytes = data.buffer.asUint8List();
+
+      // Get temporary directory
+      final Directory tempDir = await getTemporaryDirectory();
+      final String fileName = '${alien.answer.replaceAll(' ', '_')}.png';
+      final File file = File('${tempDir.path}/$fileName');
+      
+      // Write image to temp file
+      await file.writeAsBytes(bytes);
+
+      // Share with text and image
+      final String shareText = '''
+🔥 ${alien.answer.toUpperCase()} 🔥
+
+${alien.question}
+
+From Ben 10 Trivia Game - Test your alien knowledge!
+
+📲 Download the game now:
+https://play.google.com/store/apps/details?id=com.nexera.ben10
+''';
+
+      await Share.shareXFiles(
+        [XFile(file.path)],
+        text: shareText,
+        subject: 'Check out ${alien.answer} from Ben 10!',
+      );
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to share: $e')),
+        );
+      }
+    }
   }
 }

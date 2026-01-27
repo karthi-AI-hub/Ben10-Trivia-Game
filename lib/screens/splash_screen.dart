@@ -78,11 +78,30 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             // Big Logo
-            Image.asset(
-              'assets/logo.webp',
-              height: 200,
-              fit: BoxFit.contain,
-              errorBuilder: (c, e, s) => const Icon(Icons.watch_rounded, color: AppColors.primary, size: 120),
+            Hero(
+              tag: 'logo',
+              child: Container(
+                width: 200,
+                height: 200,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppColors.primary, width: 3),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.primary.withOpacity(0.5),
+                      blurRadius: 20,
+                      spreadRadius: 2,
+                    ),
+                  ],
+                ),
+                child: ClipOval(
+                  child: Image.asset(
+                    'assets/logo.webp',
+                    fit: BoxFit.cover,
+                    errorBuilder: (c, e, s) => const Icon(Icons.watch_rounded, color: AppColors.primary, size: 100),
+                  ),
+                ),
+              ),
             ),
             const SizedBox(height: 20),
             Text(

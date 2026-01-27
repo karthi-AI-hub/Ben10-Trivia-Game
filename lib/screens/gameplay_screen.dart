@@ -6,10 +6,12 @@ import 'package:provider/provider.dart';
 import 'package:confetti/confetti.dart';
 import 'package:vibration/vibration.dart';
 import '../providers/game_provider.dart';
+import '../models/achievement.dart';
 import '../services/audio_service.dart';
 import '../services/ad_mob_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/game_dialogs.dart';
+import 'achievement_unlock_screen.dart';
 
 class GameplayScreen extends StatefulWidget {
   const GameplayScreen({super.key});
@@ -80,9 +82,14 @@ class _GameplayScreenState extends State<GameplayScreen> with TickerProviderStat
     });
 
     if (isCorrect) {
-      game.logCorrect();
+      final newAchievements = await game.logCorrect();
       AudioService.playCorrect();
       _confettiController.play();
+      
+      // Show achievement unlock screen if any
+      if (newAchievements.isNotEmpty && mounted) {
+        await _showAchievementUnlock(newAchievements.first, game);
+      }
       
       final currentArena = game.arenas[game.selectedArenaIndex];
       // Check if it's the last level of the arena
@@ -101,8 +108,14 @@ class _GameplayScreenState extends State<GameplayScreen> with TickerProviderStat
         }
       }
     } else {
-      game.logWrong();
+      final newAchievements = await game.logWrong();
       AudioService.playWrong();
+      
+      // Show achievement unlock screen if any
+      if (newAchievements.isNotEmpty && mounted) {
+        await _showAchievementUnlock(newAchievements.first, game);
+      }
+      
       if (await Vibration.hasVibrator() ?? false) {
         Vibration.vibrate(duration: 200);
       }
@@ -120,6 +133,24 @@ class _GameplayScreenState extends State<GameplayScreen> with TickerProviderStat
           _isLocked = false;
         });
       }
+    }
+  }
+
+  Future<void> _showAchievementUnlock(Achievement achievement, GameProvider game) async {
+    // Unlock the achievement and award coins
+    await game.unlockAchievement(achievement.id);
+    
+    // Show the achievement unlock screen
+    if (mounted) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => AchievementUnlockScreen(
+            achievement: achievement,
+            coinsEarned: achievement.coinsReward,
+          ),
+        ),
+      );
     }
   }
 
@@ -316,6 +347,36 @@ class _GameplayScreenState extends State<GameplayScreen> with TickerProviderStat
             ),
           ),
           actions: [
+            // Coins Display
+            Padding(
+              padding: const EdgeInsets.only(right: 12.0),
+              child: Consumer<GameProvider>(
+                builder: (context, game, child) => Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.withOpacity(0.2),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: Colors.amber, width: 1.5),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.monetization_on_rounded, color: Colors.amber, size: 18),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${game.coins}',
+                        style: const TextStyle(
+                          color: Colors.amber,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            // Lives Display
             Padding(
               padding: const EdgeInsets.only(right: 16.0),
               child: Consumer<GameProvider>(
@@ -426,9 +487,9 @@ class _GameplayScreenState extends State<GameplayScreen> with TickerProviderStat
                                       ),
                                       child: TextButton.icon(
                                         onPressed: () async {
-                                          if (game.coins < 50) {
+                                          if (game.coins < 100) {
                                             ScaffoldMessenger.of(context).showSnackBar(
-                                              const SnackBar(content: Text('Not enough coins! Need 50. 🪙'), duration: Duration(seconds: 1)),
+                                              const SnackBar(content: Text('Not enough coins! Need 100. 🪙'), duration: Duration(seconds: 1)),
                                             );
                                             return;
                                           }
@@ -446,7 +507,7 @@ class _GameplayScreenState extends State<GameplayScreen> with TickerProviderStat
                                           }
                                         },
                                         icon: const Icon(Icons.lightbulb_rounded, color: Colors.yellow),
-                                        label: Text('HINT (50)', style: TextStyle(color: Colors.white.withOpacity(0.9), fontWeight: FontWeight.bold)),
+                                        label: Text('HINT (100)', style: TextStyle(color: Colors.white.withOpacity(0.9), fontWeight: FontWeight.bold)),
                                       ),
                                     ),
                                   ] else ... [

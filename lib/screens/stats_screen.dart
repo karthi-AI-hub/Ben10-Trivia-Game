@@ -1,10 +1,33 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/game_provider.dart';
+import '../models/achievement.dart';
+import '../screens/achievement_unlock_screen.dart';
 import '../theme/app_colors.dart';
 
 class StatsScreen extends StatelessWidget {
   const StatsScreen({super.key});
+
+  void _checkAndShowAchievements(BuildContext context, GameProvider game) {
+    // Check for newly unlocked achievements
+    final newAchievements = game.checkNewAchievements();
+    
+    if (newAchievements.isNotEmpty) {
+      // Show achievement unlock screen for the first one
+      final achievement = newAchievements.first;
+      game.unlockAchievement(achievement.id).then((_) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => AchievementUnlockScreen(
+              achievement: achievement,
+              coinsEarned: achievement.coinsReward,
+            ),
+          ),
+        );
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -18,6 +41,11 @@ class StatsScreen extends StatelessWidget {
       ),
       body: Consumer<GameProvider>(
         builder: (context, game, child) {
+          // Check achievements when opening screen
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _checkAndShowAchievements(context, game);
+          });
+
           final totalAttempts = game.totalCorrect + game.totalWrong;
           final accuracy = totalAttempts == 0 ? 0.0 : (game.totalCorrect / totalAttempts) * 100;
 
@@ -64,41 +92,16 @@ class StatsScreen extends StatelessWidget {
                 // Achievements List
                 _buildSectionTitle('Battle Merits'),
                 const SizedBox(height: 15),
-                _buildAchievementTile(
-                  'Omnitrix Recruit',
-                  'Identify 10 Aliens correctly',
-                  game.totalCorrect >= 10,
-                  Icons.watch_rounded,
-                  AppColors.primary,
-                ),
-                _buildAchievementTile(
-                  'Hero Time',
-                  'Reach 50 correct identifications',
-                  game.totalCorrect >= 50,
-                  Icons.bolt_rounded,
-                  Colors.amber,
-                ),
-                _buildAchievementTile(
-                  'Series Veteran',
-                  'Complete the Classic Arena',
-                  (game.arenas.isNotEmpty && game.selectedArenaIndex > 0), // Simple check for now
-                  Icons.stars_rounded,
-                  Colors.blueAccent,
-                ),
-                _buildAchievementTile(
-                  'Perfect Sync',
-                  'Maintain 90%+ Accuracy (min 20 levels)',
-                  accuracy >= 90 && game.totalCorrect >= 20,
-                  Icons.sync_rounded,
-                  AppColors.success,
-                ),
-                _buildAchievementTile(
-                  'Galactic Legend',
-                  'Complete all 4 Arenas',
-                  false, // Placeholder as we don't have a global "complete" flag yet
-                  Icons.workspace_premium_rounded,
-                  Colors.purpleAccent,
-                ),
+                ...Achievements.all.map((achievement) {
+                  final isUnlocked = game.isAchievementUnlocked(achievement.id);
+                  return _buildAchievementTile(
+                    achievement.title,
+                    achievement.description,
+                    isUnlocked,
+                    achievement.icon,
+                    achievement.color,
+                  );
+                }).toList(),
                 
                 const SizedBox(height: 40),
                 

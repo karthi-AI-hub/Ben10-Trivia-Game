@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/alien.dart';
+import '../models/achievement.dart';
 import '../services/prefs_service.dart';
 import '../services/game_services_helper.dart';
 
@@ -62,6 +63,9 @@ class GameProvider with ChangeNotifier {
   int _totalLivesLost = 0;
   bool _isLoading = true;
   bool _soundEnabled = true;
+  Set<String> _unlockedAchievements = {};
+  List<String> _favoriteAliens = [];
+  String? _profileAlien;
 
   // Track highest level completed per arena
   Map<int, int> _arenaProgress = {0: 1, 1: 0, 2: 0, 3: 0}; 
@@ -77,6 +81,9 @@ class GameProvider with ChangeNotifier {
   bool get isLoading => _isLoading;
   bool get soundEnabled => _soundEnabled;
   Map<int, int> get arenaProgress => _arenaProgress;
+  Set<String> get unlockedAchievements => _unlockedAchievements;
+  List<String> get favoriteAliens => _favoriteAliens;
+  String? get profileAlien => _profileAlien;
 
   Alien? get currentAlien {
     final arena = _arenas[_selectedArenaIndex];
@@ -117,6 +124,9 @@ class GameProvider with ChangeNotifier {
       _shareCount = await PrefsService.getShareCount();
     
     await _checkDailyRewardStatus();
+    await _loadAchievements();
+    await _loadFavoriteAliens();
+    await _loadProfileAlien();
 
     // Load stats
       final stats = await PrefsService.getStats();
@@ -203,6 +213,8 @@ class GameProvider with ChangeNotifier {
         await _saveArenaProgress(_selectedArenaIndex, _currentLevel);
       }
 
+      bool shouldSyncCloud = false;
+
       // Check if arena is completed
       if (_currentLevel > arena.aliens.length) {
         // Unlock next arena if available
@@ -212,6 +224,15 @@ class GameProvider with ChangeNotifier {
             await _saveArenaProgress(_selectedArenaIndex + 1, 1);
           }
         }
+        // Sync to cloud on arena completion
+        shouldSyncCloud = true;
+      } else if (_currentLevel % 4 == 0) {
+        // Sync to cloud every 4 levels
+        shouldSyncCloud = true;
+      }
+
+      if (shouldSyncCloud) {
+        await _saveToCloud();
       }
 
       notifyListeners();
@@ -242,16 +263,21 @@ class GameProvider with ChangeNotifier {
     }
   }
 
-  Future<void> logCorrect() async {
+  Future<List<Achievement>> logCorrect() async {
     _totalCorrect++;
     await _saveCurrentStats();
     notifyListeners();
+    
+    // Check for newly unlocked achievements
+    return checkNewAchievements();
   }
 
-  Future<void> logWrong() async {
+  Future<List<Achievement>> logWrong() async {
     _totalWrong++;
     await _saveCurrentStats();
     notifyListeners();
+    // Check for newly unlocked achievements
+    return checkNewAchievements();
   }
 
   Future<void> _saveCurrentStats() async {
@@ -260,7 +286,7 @@ class GameProvider with ChangeNotifier {
       wrong: _totalWrong,
       livesLost: _totalLivesLost,
     );
-    await _saveToCloud(); 
+    // Cloud sync removed - now only happens every 4 levels or arena completion
   }
 
   Future<void> restoreLives(int amount) async {
@@ -321,6 +347,7 @@ class GameProvider with ChangeNotifier {
     await GameServicesHelper.saveToCloud(
       _lives,
       _selectedArenaIndex,
+      _coins,
       _arenaProgress,
       {
         'correct': _totalCorrect,
@@ -400,8 +427,8 @@ class GameProvider with ChangeNotifier {
 
   // --- Hint System ---
   Future<List<String>?> buyHint5050(List<String> currentChoices) async {
-    if (_coins >= 50 && currentAlien != null) {
-      _coins -= 50;
+    if (_coins >= 100 && currentAlien != null) {
+      _coins -= 100;
       await PrefsService.saveCoins(_coins);
       notifyListeners();
       _saveToCloud();
@@ -426,8 +453,8 @@ class GameProvider with ChangeNotifier {
 
   Future<bool> buyFullLives() async {
     if (_lives >= 5) return false;
-    if (_coins >= 200) {
-      _coins -= 200;
+    if (_coins >= 2000) {
+      _coins -= 2000;
       _lives = 5;
       await PrefsService.saveCoins(_coins);
       await PrefsService.saveLives(_lives);
@@ -470,6 +497,125 @@ class GameProvider with ChangeNotifier {
       debugPrint("Error sharing: $e");
     }
   }
+
+  // Achievement System
+  GameStats _getCurrentStats() {
+    return GameStats(
+      totalCorrect: _totalCorrect,
+      totalWrong: _totalWrong,
+      totalLivesLost: _totalLivesLost,
+      selectedArenaIndex: _selectedArenaIndex,
+      arenaProgress: _arenaProgress,
+      coins: _coins,
+    );
+  }
+
+  List<Achievement> checkNewAchievements() {
+    final stats = _getCurrentStats();
+    final newlyUnlocked = <Achievement>[];
+
+    for (final achievement in Achievements.all) {
+      // Check if achievement is unlocked but not yet claimed
+      if (achievement.unlockCondition(stats) && 
+          !_unlockedAchievements.contains(achievement.id)) {
+        newlyUnlocked.add(achievement);
+      }
+    }
+
+    return newlyUnlocked;
+  }
+
+  Future<void> unlockAchievement(String achievementId) async {
+    _unlockedAchievements.add(achievementId);
+    
+    // Award coins
+    final achievement = Achievements.all.firstWhere((a) => a.id == achievementId);
+    _coins += achievement.coinsReward;
+    
+    // Save to preferences
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('unlocked_achievements', _unlockedAchievements.toList());
+    await PrefsService.saveCoins(_coins);
+    
+    await _saveToCloud();
+    notifyListeners();
+  }
+
+  bool isAchievementUnlocked(String achievementId) {
+    return _unlockedAchievements.contains(achievementId);
+  }
+
+  Future<void> _loadAchievements() async {
+    final prefs = await SharedPreferences.getInstance();
+    final List<String>? saved = prefs.getStringList('unlocked_achievements');
+    if (saved != null) {
+      _unlockedAchievements = saved.toSet();
+    }
+  }
+
+  // Favorite Aliens Management
+  Future<void> toggleFavoriteAlien(String alienName) async {
+    if (_favoriteAliens.contains(alienName)) {
+      _favoriteAliens.remove(alienName);
+    } else {
+      if (_favoriteAliens.length < 5) {
+        _favoriteAliens.add(alienName);
+      } else {
+        // Replace the oldest favorite
+        _favoriteAliens.removeAt(0);
+        _favoriteAliens.add(alienName);
+      }
+    }
+    
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('favorite_aliens', _favoriteAliens);
+    notifyListeners();
+  }
+
+  bool isFavoriteAlien(String alienName) {
+    return _favoriteAliens.contains(alienName);
+  }
+
+  Alien? getAlienByName(String name) {
+    for (final arena in _arenas) {
+      for (final alien in arena.aliens) {
+        if (alien.answer.toLowerCase() == name.toLowerCase()) {
+          return alien;
+        }
+      }
+    }
+    return null;
+  }
+
+  Future<void> _loadFavoriteAliens() async {
+    final prefs = await SharedPreferences.getInstance();
+    final List<String>? saved = prefs.getStringList('favorite_aliens');
+    if (saved != null) {
+      _favoriteAliens = saved;
+    }
+  }
+
+  // Profile Alien Management
+  Future<void> setProfileAlien(String alienName) async {
+    _profileAlien = alienName;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('profile_alien', alienName);
+    notifyListeners();
+  }
+
+  Future<void> clearProfileAlien() async {
+    _profileAlien = null;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('profile_alien');
+    notifyListeners();
+  }
+
+  Future<void> _loadProfileAlien() async {
+    final prefs = await SharedPreferences.getInstance();
+    _profileAlien = prefs.getString('profile_alien');
+  }
 }
+
+
 
 

@@ -10,6 +10,7 @@ import 'arena_selection_screen.dart';
 import 'gallery_screen.dart';
 import 'settings_screen.dart';
 import 'stats_screen.dart';
+import 'profile_screen.dart';
 import '../services/ad_mob_service.dart';
 import '../widgets/grid_painter.dart';
 import '../widgets/game_dialogs.dart';
@@ -241,7 +242,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
            const SizedBox(height: 10),
           ElevatedButton(
-            onPressed: game.coins >= 200 ? () async {
+            onPressed: game.coins >= 2000 ? () async {
               final success = await game.buyFullLives();
               if (success && context.mounted) {
                  Navigator.pop(context);
@@ -254,7 +255,7 @@ class _HomeScreenState extends State<HomeScreen> {
               backgroundColor: Colors.amber, 
               foregroundColor: Colors.black,
             ),
-            child: Text('BUY FULL LIVES (200 Coins)', style: GoogleFonts.orbitron(color: game.coins >= 200 ? Colors.black : Colors.grey, fontSize: 12)),
+            child: Text('BUY FULL LIVES (2000 Coins)', style: GoogleFonts.orbitron(color: game.coins >= 2000 ? Colors.black : Colors.grey, fontSize: 12)),
           ),
         ],
       ),
@@ -449,7 +450,7 @@ class _HomeScreenState extends State<HomeScreen> {
               icon: const Icon(Icons.card_giftcard, color: Colors.purpleAccent),
               onPressed: () => _showDailyTasksDialog(context, context.read<GameProvider>()),
             ),
-             IconButton(
+            IconButton(
               key: _leaderboardKey,
               icon: const Icon(Icons.leaderboard_rounded, color: AppColors.primary),
               onPressed: () async {
@@ -507,11 +508,27 @@ class _HomeScreenState extends State<HomeScreen> {
                         // Main Logo
                         Hero(
                           tag: 'logo',
-                          child: Image.asset(
-                            'assets/logo.webp',
+                          child: Container(
+                            width: 160,
                             height: 160,
-                            fit: BoxFit.contain,
-                            errorBuilder: (c, e, s) => const Icon(Icons.watch_rounded, color: AppColors.primary, size: 120),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(color: AppColors.primary, width: 3),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AppColors.primary.withOpacity(0.5),
+                                  blurRadius: 20,
+                                  spreadRadius: 2,
+                                ),
+                              ],
+                            ),
+                            child: ClipOval(
+                              child: Image.asset(
+                                'assets/logo.webp',
+                                fit: BoxFit.cover,
+                                errorBuilder: (c, e, s) => const Icon(Icons.watch_rounded, color: AppColors.primary, size: 80),
+                              ),
+                            ),
                           ),
                         ),
                         
@@ -627,6 +644,13 @@ class _HomeScreenState extends State<HomeScreen> {
                                 imagePath: 'assets/azmuth.webp',
                                 color: Colors.orange,
                                 onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => StatsScreen())),
+                              ),
+                              _MenuButton(
+                                label: 'PROFILE',
+                                icon: Icons.person_rounded,
+                                imagePath: 'assets/af/af_ben.webp',
+                                color: AppColors.primary,
+                                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileScreen())),
                               ),
                             ],
                           ),
